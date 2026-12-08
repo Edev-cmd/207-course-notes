@@ -22,8 +22,83 @@ interface Chargeable {
   + charge() : void
 }
 
-' TODO: add "abstract class Vehicle", "class Car", and "class ElectricCar"
-'       (with their fields and methods), then add the arrows between all four
-'       types.
+abstract class Vehicle {
+  # make : String
+  + Vehicle(make : String)
+  + {abstract} maxSpeed() : int
+}
+
+class Car {
+  + Car(make : String)
+  + maxSpeed() : int
+}
+
+class ElectricCar {
+  - batteryLevel : int
+  + ElectricCar(make : String)
+  + maxSpeed() : int
+  + charge() : void
+}
+
+' Car extends Vehicle, ElectricCar extends Car (solid line, hollow triangle);
+' ElectricCar implements Chargeable (dashed line, hollow triangle).
+Vehicle <|-- Car
+Car <|-- ElectricCar
+Chargeable <|.. ElectricCar
+
+' ---------------------------------------------------------------------------
+' Chapter 3, Question 1 (UML -> Java), answer for the Account diagram
+' (images/uml-accounts.png):
+'
+'   abstract class Account {
+'     protected double balance;
+'
+'     public Account(double balance) {
+'       this.balance = balance;
+'     }
+'
+'     public void deposit(double amount) {
+'       // ...
+'     }
+'
+'     public abstract boolean withdraw(double amount);
+'   }
+'
+'   interface InterestBearing {
+'     void addInterest();
+'   }
+'
+'   class ChequingAccount extends Account {
+'     private double overdraftLimit;
+'
+'     public ChequingAccount(double balance) {
+'       super(balance);  // Account has no no-arg constructor
+'     }
+'
+'     public boolean withdraw(double amount) {
+'       // ...
+'     }
+'   }
+'
+'   class SavingsAccount extends Account implements InterestBearing {
+'     private double rate;
+'
+'     public SavingsAccount(double balance) {
+'       super(balance);
+'     }
+'
+'     public boolean withdraw(double amount) {
+'       // ...
+'     }
+'
+'     public void addInterest() {
+'       // ...
+'     }
+'   }
+'
+' Arrow reading: solid line + hollow triangle (Account <|-- ...) = extends;
+' dashed line + hollow triangle (InterestBearing <|.. ...) = implements;
+' # = protected, - = private, + = public, italic / {abstract} = abstract.
+' ---------------------------------------------------------------------------
 
 @enduml

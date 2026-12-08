@@ -20,6 +20,60 @@ hide empty members
 ' (Putting the parent/interface on the LEFT of the arrow keeps it on top, which
 '  is the convention used in these notes.)
 
+' ===========================================================================
+' Question 1, steps 1-3 (noun-verb analysis and design decisions)
+' ===========================================================================
+'
+' 1. NOUNS -> candidate classes
+'
+'   Kept as classes:
+'     library .............. Library   (the system; knows members, owns catalogue)
+'     catalogue ............ Catalogue (the collection of all items)
+'     item ................. Item      (abstract: what every item has)
+'     book, DVD ............ Book, DVD
+'     reference-only item .. ReferenceItem
+'     member ............... Member
+'     librarian ............ Librarian
+'     hold ................. Hold      (must be remembered: who, which item, when)
+'     loan ("on loan") ..... Loan      (who has it and until when)
+'
+'   Rejected:
+'     title, catalogue number ... attributes of Item (simple values)
+'     member number ............. attribute of Member
+'     three weeks, one week ..... attribute VALUES (loan period), not classes
+'     late fee .................. attribute of Member (an amount); would only
+'                                 become a class if we had to keep fee history
+'     "items" / "it" ............ synonyms of item
+'
+' 2. VERB PHRASES -> responsibilities
+'
+'     "members borrow items" ............. Member.borrow -> BorrowableItem.borrow
+'                                           (creates a Loan with a due date)
+'     "has a title / catalogue number" ... Item (knows them)
+'     "unique catalogue number" .......... Catalogue (refuses duplicates)
+'     "borrowed for 3 weeks / 1 week" .... BorrowableItem.getLoanPeriodDays()
+'     "cannot be borrowed at all" ........ ReferenceItem does NOT realize Borrowable
+'     "log in with a member number" ...... Library.logIn(memberNumber)
+'     "place a hold on an item on loan" .. Member.placeHold -> BorrowableItem.addHold
+'     "add new items to the catalogue" ... Librarian.addItem -> Catalogue.addItem
+'     "waive a member's late fee" ........ Librarian.waiveLateFee -> Member.waiveLateFee
+'
+' 3. INHERITANCE vs INTERFACE
+'
+'   - Reference-only vs borrowable: the difference is what an item can DO, not
+'     just a value, so it is an interface. Only borrowable items realize
+'     Borrowable; a ReferenceItem has no borrow()/placeHold() at all, so the
+'     compiler stops anyone from borrowing it (no "if reference then error").
+'   - Book vs DVD: they differ ONLY in loan period, so the period is a field
+'     (loanPeriodDays) in BorrowableItem. Book and DVD stay as thin subclasses
+'     whose constructors fix the value (21 / 7 days) so it can't be set wrong.
+'     A defensible alternative is one class with a type field; it would need
+'     no subclass per new media type, at the cost of the names in the spec.
+'   - Member and Librarian: both are people with a name, so they share an
+'     abstract Person. The spec does not say how librarians log in or whether
+'     they can borrow, so login and borrowing stay on Member only.
+' ===========================================================================
+
 abstract class Item {
   - title : String
   - catalogueNumber : String
@@ -27,19 +81,149 @@ abstract class Item {
   + getCatalogueNumber() : String
 }
 
-' TODO: add boxes for Book and DVD. What differs between them — a whole class,
-'       or just the value of a loan-period field?
+interface Borrowable {
+  + getLoanPeriodDays() : int
+  + isOnLoan() : boolean
+  + borrow(member : Member) : Loan
+  + addHold(member : Member) : Hold
+}
 
-' TODO: reference-only items cannot be borrowed at all. Decide how to say that
-'       in the diagram: a subclass, or an interface (e.g. "Borrowable") that
-'       only some items realize?
+abstract class BorrowableItem {
+  - loanPeriodDays : int
+  - currentLoan : Loan
+  - holds : List<Hold>
+  + getLoanPeriodDays() : int
+  + isOnLoan() : boolean
+  + borrow(member : Member) : Loan
+  + returnItem() : void
+  + addHold(member : Member) : Hold
+  + hasHoldBy(member : Member) : boolean
+}
 
-' TODO: add Member and Librarian. What do they have in common? Add the common
-'       supertype if you think one is warranted.
+class Book {
+  + Book(title : String, catalogueNumber : String)
+}
 
-' TODO: add whatever represents a hold, and connect it to the classes that need
-'       to know about it.
+class DVD {
+  + DVD(title : String, catalogueNumber : String)
+}
 
-' TODO: add the arrows between all of your types.
+class ReferenceItem {
+  + ReferenceItem(title : String, catalogueNumber : String)
+}
+
+class Catalogue {
+  - items : Map<String, Item>
+  + addItem(item : Item) : void
+  + findItem(catalogueNumber : String) : Item
+}
+
+class Library {
+  - catalogue : Catalogue
+  - members : Map<String, Member>
+  + logIn(memberNumber : String) : Member
+  + getCatalogue() : Catalogue
+}
+
+abstract class Person {
+  - name : String
+  + getName() : String
+}
+
+class Member {
+  - memberNumber : String
+  - lateFees : double
+  - loans : List<Loan>
+  - holds : List<Hold>
+  + borrow(item : Borrowable) : Loan
+  + placeHold(item : Borrowable) : Hold
+  + getLateFees() : double
+  + waiveLateFee() : void
+}
+
+class Librarian {
+  - staffNumber : String
+  + addItem(catalogue : Catalogue, item : Item) : void
+  + waiveLateFee(member : Member) : void
+}
+
+class Loan {
+  - member : Member
+  - item : BorrowableItem
+  - dueDate : LocalDate
+  + isOverdue(today : LocalDate) : boolean
+}
+
+class Hold {
+  - member : Member
+  - item : BorrowableItem
+  - placedOn : LocalDate
+}
+
+' inheritance (extends) and realization (implements)
+Item <|-- BorrowableItem
+Item <|-- ReferenceItem
+Borrowable <|.. BorrowableItem
+BorrowableItem <|-- Book
+BorrowableItem <|-- DVD
+Person <|-- Member
+Person <|-- Librarian
+
+' associations
+Library *-- "1" Catalogue
+Library o-- "*" Member
+Catalogue o-- "*" Item
+BorrowableItem "1" -- "0..1" Loan : currentLoan
+BorrowableItem "1" -- "*" Hold : holds (in order)
+Member "1" -- "*" Loan
+Member "1" -- "*" Hold
+Librarian ..> Catalogue : adds items
+Librarian ..> Member : waives fee
+
+' ===========================================================================
+' Question 2: scenario walk-through
+'   "A member places a hold on an item that is currently on loan."
+' ===========================================================================
+'
+'   Step                                   Responsible      Collaborators
+'   -------------------------------------  ---------------  -----------------
+'   1. Member logs in with member number   Library          Member
+'   2. Member looks up the item            Catalogue        Item
+'   3. Check the item can be borrowed      (type check)     Borrowable
+'      at all (reference-only -> refuse)
+'   4. Check the item is currently on loan BorrowableItem   Loan
+'   5. Check this member has no hold on it BorrowableItem   Hold
+'      already, and is not the borrower
+'   6. Create the hold and queue it        BorrowableItem   Hold, Member
+'   7. Member keeps track of its holds     Member           Hold
+'   8. Confirm the hold to the member      Member           Hold
+'
+'   What the walk-through added (the diagram above is the stable version):
+'   - Pass 1, step 3: nothing could say "this item can't be borrowed" -> added
+'     the Borrowable interface; ReferenceItem does not realize it.
+'   - Pass 2, step 4: no class knew whether an item is on loan -> added Loan and
+'     the BorrowableItem--Loan association (currentLoan) plus isOnLoan().
+'   - Pass 3, step 6: the hold had to be remembered somewhere -> added Hold and
+'     the holds list on BorrowableItem. The item is the object at hand when it
+'     is returned, so returnItem() can hand it to the first hold in the queue.
+'   - Pass 4, step 5: duplicate holds were possible -> added hasHoldBy(member).
+'   - Pass 5: all steps have an owner; the diagram is stable.
+'
+'   Which class should know whether an item is currently on loan?
+'
+'   (a) BorrowableItem, through its currentLoan (chosen).
+'       + Easy: you already have the item in hand at steps 4-6, so just ask it.
+'       + Keeps the loan rules next to the loan period they use.
+'       - Item and Loan must be kept in sync: borrow() and returnItem() have to
+'         set and clear currentLoan every time.
+'   (b) Library (or a separate LoanRegistry) with a map of active loans keyed
+'       by catalogue number.
+'       + One place holds all loan state, so reports ("all overdue loans") and
+'         consistency checks are easy; items stay simple data.
+'       - Every "is it on loan?" question must go through the library, and the
+'         Library class grows toward a "god class" that knows everything.
+'   (c) Member, through its loans list: rejected. To answer for one item you
+'       would have to search every member's loans.
+' ===========================================================================
 
 @enduml
